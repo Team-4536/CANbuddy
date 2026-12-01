@@ -16,11 +16,6 @@
     compatible = "zephyr,cdc-acm-uart";
     status = "okay";
   };
-  // for mcumanager
-  usb_cdc_acm_uart2: cdc-acm-uart2 {
-    compatible = "zephyr,cdc-acm-uart";
-    status = "okay";
-  };
 };
 
 &pinctrl {
