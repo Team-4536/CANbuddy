@@ -33,6 +33,7 @@ void rx_led(const struct device *dev, struct can_frame *frame, void *user_data)
   struct zbus_can_msg msg = { 
       .source = CAN_SOURCE_TEAM
   };
+  memset(msg.data, 0, sizeof(msg.data));
   strncpy(msg.data, frame->data, frame->dlc);
   int pub = zbus_chan_pub(&zbus_can, &msg, K_NO_WAIT);
   /*
