@@ -31,40 +31,48 @@ static void copy_payload(struct zbus_can_msg *msg, const struct can_frame *frame
          MIN(can_dlc_to_bytes(frame->dlc), sizeof(msg->data)));
 }
 
-void rx_led(const struct device *dev, struct can_frame *frame, void *user_data)
-{
-  int api = CANID_API(frame->id);
-  int idx = CANID_INDEX(frame->id);
-  int dvc = CANID_DEVICE(frame->id);
+// frames that couldn't be published to zbus; reported from can_loop
+static atomic_t dropped;
 
-  struct zbus_can_msg msg = { 
-      .source = CAN_SOURCE_TEAM
+static void publish(uint8_t source, const struct can_frame *frame)
+{
+  struct zbus_can_msg msg = {
+      .source = source
   };
   copy_payload(&msg, frame);
-  int pub = zbus_chan_pub(&zbus_can, &msg, K_NO_WAIT);
-  /*
-  LOG_INF("led rx, api=%d, idx=%d, dev=%d, len=%d, flags=%d",
-          api, idx, dvc,
-          frame->dlc, frame->flags);
-          */
+  if (zbus_chan_pub(&zbus_can, &msg, K_NO_WAIT) != 0)
+  {
+    atomic_inc(&dropped);
+  }
+}
+
+void rx_led(const struct device *dev, struct can_frame *frame, void *user_data)
+{
+  publish(CAN_SOURCE_TEAM, frame);
 }
 
 void rx_rio(const struct device *dev, struct can_frame *frame, void *user_data)
 {
-  int api = CANID_API(frame->id);
-  int idx = CANID_INDEX(frame->id);
-  int dvc = CANID_DEVICE(frame->id);
+  publish(CAN_SOURCE_RIO, frame);
+}
 
-  /*
-  LOG_INF("rio rx, api=%d, idx=%d, dev=%d, len=%d, flags=%d",
-          api, idx, dvc,
-          frame->dlc, frame->flags);
-          */
-  struct zbus_can_msg msg = {
-      .source = CAN_SOURCE_RIO
-   };
-  copy_payload(&msg, frame);
-  int pub = zbus_chan_pub(&zbus_can, &msg, K_NO_WAIT);
+static const char *state_name(enum can_state state)
+{
+  switch (state)
+  {
+  case CAN_STATE_ERROR_ACTIVE:
+    return "error-active";
+  case CAN_STATE_ERROR_WARNING:
+    return "error-warning";
+  case CAN_STATE_ERROR_PASSIVE:
+    return "error-passive";
+  case CAN_STATE_BUS_OFF:
+    return "bus-off";
+  case CAN_STATE_STOPPED:
+    return "stopped";
+  default:
+    return "unknown";
+  }
 }
 
 void can_loop()
@@ -111,15 +119,38 @@ void can_loop()
                           &filter_team);
   LOG_INF("filter %d", err);
 
-  struct can_bus_err_cnt err_cnt;
+  // log controller state changes (error-passive, bus-off, ...) and dropped frames
+  enum can_state last_state = CAN_STATE_ERROR_ACTIVE;
   while (true)
   {
+    struct can_bus_err_cnt err_cnt;
     enum can_state state;
     err = can_get_state(can, &state, &err_cnt);
     if (err != 0)
     {
-      printf("Failed to get CAN controller state: %d", err);
+      LOG_ERR("failed to get CAN controller state: %d", err);
     }
+    else if (state != last_state)
+    {
+      if (state == CAN_STATE_ERROR_ACTIVE)
+      {
+        LOG_INF("can state %s (tx err %d, rx err %d)", state_name(state),
+                err_cnt.tx_err_cnt, err_cnt.rx_err_cnt);
+      }
+      else
+      {
+        LOG_WRN("can state %s (tx err %d, rx err %d)", state_name(state),
+                err_cnt.tx_err_cnt, err_cnt.rx_err_cnt);
+      }
+      last_state = state;
+    }
+
+    atomic_val_t n = atomic_clear(&dropped);
+    if (n > 0)
+    {
+      LOG_WRN("dropped %ld can frames", (long)n);
+    }
+
     k_msleep(1000);
   }
 }

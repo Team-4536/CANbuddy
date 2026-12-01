@@ -40,19 +40,28 @@ int main(void)
 		return 0;
 	}
 
-        if (!device_is_ready(watchdog)) {
-          LOG_ERR("watchdog not ready");
-        }
-
         const struct wdt_timeout_cfg wdt_conf = {
           .flags = WDT_FLAG_RESET_SOC,
           .window.max = 300
         };
 
-        int wdt_chan = wdt_install_timeout(watchdog, &wdt_conf);
-        LOG_INF("install wdt = %d", ret);
-        ret = wdt_setup(watchdog, 0);
-        LOG_INF("wdt setup = %d", ret);
+        int wdt_chan = -ENODEV;
+        if (!device_is_ready(watchdog)) {
+          LOG_ERR("watchdog not ready");
+        } else {
+          wdt_chan = wdt_install_timeout(watchdog, &wdt_conf);
+          if (wdt_chan < 0) {
+            LOG_ERR("failed to install watchdog timeout: %d", wdt_chan);
+          } else {
+            ret = wdt_setup(watchdog, 0);
+            if (ret < 0) {
+              LOG_ERR("failed to start watchdog: %d", ret);
+              wdt_chan = ret;
+            } else {
+              LOG_INF("watchdog running on channel %d", wdt_chan);
+            }
+          }
+        }
 
 	ret = gpio_pin_configure_dt(&led, GPIO_OUTPUT_ACTIVE);
 	if (ret < 0) {
@@ -62,7 +71,9 @@ int main(void)
 	ret = gpio_pin_configure_dt(&led2, GPIO_OUTPUT_INACTIVE);
 
 	while (true) {
-          ret = wdt_feed(watchdog, wdt_chan);
+          if (wdt_chan >= 0) {
+            wdt_feed(watchdog, wdt_chan);
+          }
 		ret = gpio_pin_toggle_dt(&led);
 		if (ret < 0) {
                   LOG_ERR("failed to toggle status LED");
