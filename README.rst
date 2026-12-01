@@ -19,12 +19,16 @@ Building
 
 .. code-block:: console
 
-   west build -p always -d bb -b xiao_rp2040/rp2040 . -- \
-     -DMODULE_EXT_ROOT=. \
-     "-DZEPHYR_EXTRA_MODULES=$PWD/hal_rpi_pico;$PWD/pixlib"
+   west build -p always -d bb -b xiao_rp2040/rp2040 .
 
-In the nRF Connect VS Code extension, use SDK v3.4.2 with the v3.4.2
-toolchain and add the two ``-D`` options above as extra CMake arguments.
+``CMakeLists.txt`` adds the ``hal_rpi_pico`` and ``pixlib`` modules, so no
+extra CMake arguments are needed. The board can't be set there: sysbuild
+needs it first.
+
+In the nRF Connect VS Code extension, add a build configuration with SDK
+v3.4.2, the v3.4.2 toolchain, board ``xiao_rp2040/rp2040`` and build
+directory ``bb``. The extension keeps this inside ``bb/``, which isn't
+committed, so recreate it after a fresh clone.
 
 Flashing
 ********
