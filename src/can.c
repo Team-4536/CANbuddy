@@ -24,6 +24,13 @@ static const struct device *const can = DEVICE_DT_GET(CAN_NODE);
   ((type & 0x1f) << 24) | ((mfg & 0xff) << 16) | \
       ((api & 0x3f) << 10) | ((idx & 0xf) << 6) | (no & 0x3f)
 
+// copy the raw payload; it's binary, so zero bytes are data, not terminators
+static void copy_payload(struct zbus_can_msg *msg, const struct can_frame *frame)
+{
+  memcpy(msg->data, frame->data,
+         MIN(can_dlc_to_bytes(frame->dlc), sizeof(msg->data)));
+}
+
 void rx_led(const struct device *dev, struct can_frame *frame, void *user_data)
 {
   int api = CANID_API(frame->id);
@@ -33,8 +40,7 @@ void rx_led(const struct device *dev, struct can_frame *frame, void *user_data)
   struct zbus_can_msg msg = { 
       .source = CAN_SOURCE_TEAM
   };
-  memset(msg.data, 0, sizeof(msg.data));
-  strncpy(msg.data, frame->data, frame->dlc);
+  copy_payload(&msg, frame);
   int pub = zbus_chan_pub(&zbus_can, &msg, K_NO_WAIT);
   /*
   LOG_INF("led rx, api=%d, idx=%d, dev=%d, len=%d, flags=%d",
@@ -57,7 +63,7 @@ void rx_rio(const struct device *dev, struct can_frame *frame, void *user_data)
   struct zbus_can_msg msg = {
       .source = CAN_SOURCE_RIO
    };
-  strncpy(msg.data, frame->data, frame->dlc);
+  copy_payload(&msg, frame);
   int pub = zbus_chan_pub(&zbus_can, &msg, K_NO_WAIT);
 }
 
